@@ -5,7 +5,8 @@ import tempfile
 from dotenv import load_dotenv
 
 # LangChain Imports
-from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
+from langchain_openai import ChatOpenAI
+from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_community.document_loaders import PyPDFLoader, TextLoader, Docx2txtLoader
 from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_community.vectorstores import FAISS
@@ -16,7 +17,7 @@ from langchain.prompts import PromptTemplate
 load_dotenv()
 
 # --- Configuration ---
-st.set_page_config(page_title="Gemini RAG App", page_icon="🤖", layout="wide")
+st.set_page_config(page_title="RAG App (OpenRouter)", page_icon="🤖", layout="wide")
 
 # Custom CSS for UI enhancements
 st.markdown("""
@@ -29,12 +30,18 @@ st.markdown("""
 
 # --- Functions ---
 
-def get_llm_model(api_key, model_name="gemini-pro"):
-    """Initialize the Gemini LLM."""
+def get_llm_model(api_key, model_name="openai/gpt-5.2"):
+    """Initialize the OpenRouter LLM."""
     if not api_key:
         return None
     try:
-        llm = ChatGoogleGenerativeAI(model="gemini-pro", google_api_key=api_key, temperature=0.3)
+        # OpenRouter uses the OpenAI SDK but with a different base_url
+        llm = ChatOpenAI(
+            openai_api_key=api_key,
+            openai_api_base="https://openrouter.ai/api/v1",
+            model_name=model_name,
+            temperature=0.3
+        )
         return llm
     except Exception as e:
         st.error(f"Error initializing LLM: {e}")
@@ -83,11 +90,10 @@ def split_documents(documents):
     chunks = text_splitter.split_documents(documents)
     return chunks
 
-def create_embeddings(api_key):
-    """Initialize Google Generative AI Embeddings."""
-    if not api_key:
-        return None
-    return GoogleGenerativeAIEmbeddings(model="models/embedding-001", google_api_key=api_key)
+@st.cache_resource
+def get_embeddings():
+    """Initialize HuggingFace Embeddings (Local). Cached to avoid reloading."""
+    return HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
 
 def store_vectors(chunks, embeddings):
     """Store chunks in FAISS vector store."""
@@ -126,19 +132,19 @@ def get_rag_chain(llm, vector_store):
 # --- Main Application Layout ---
 
 def main():
-    st.title("📄 Gemini RAG Chatbot")
-    st.markdown("Upload documents, create embeddings, and ask questions tailored to your content.")
+    st.title("📄 Customizable RAG Chatbot")
+    st.markdown("Powered by **OpenRouter (GPT-5.2)** and **HuggingFace Embeddings**.")
 
     # Sidebar for Configuration
     with st.sidebar:
         st.header("⚙️ Configuration")
         
         # API Key Handling
-        env_api_key = os.getenv("GOOGLE_API_KEY")
-        api_key = st.text_input("Gemini API Key", value=env_api_key if env_api_key else "", type="password")
+        env_api_key = os.getenv("OPENROUTER_API_KEY")
+        api_key = st.text_input("OpenRouter API Key", value=env_api_key if env_api_key else "", type="password")
         
         if not api_key:
-            st.warning("Please enter your Gemini API Key to proceed.")
+            st.warning("Please enter your OpenRouter API Key.")
         
         st.divider()
         
@@ -151,7 +157,7 @@ def main():
         
         process_button = st.button("Index Documents")
         
-        if process_button and uploaded_files and api_key:
+        if process_button and uploaded_files:
             with st.spinner("Processing documents..."):
                 # 1. Load
                 raw_docs = load_documents(uploaded_files)
@@ -162,8 +168,9 @@ def main():
                 st.write(f"Split into {len(chunks)} chunks.")
                 
                 # 3. Embed & Store
-                embeddings = create_embeddings(api_key)
-                vector_store = store_vectors(chunks, embeddings)
+                with st.spinner("Creating Embeddings (Local)..."):
+                    embeddings = get_embeddings()
+                    vector_store = store_vectors(chunks, embeddings)
                 
                 if vector_store:
                     st.session_state['vector_store'] = vector_store
@@ -172,8 +179,6 @@ def main():
                     st.error("Failed to create vector store.")
         elif process_button and not uploaded_files:
             st.warning("Please upload at least one document.")
-        elif process_button and not api_key:
-            st.warning("API Key is missing.")
 
     # Main Chat Interface
     if 'messages' not in st.session_state:
@@ -204,7 +209,6 @@ def main():
                         result = response["result"]
                         source_docs = response["source_documents"]
                         
-                        # Append sources to answer (optional, or display separately)
                         full_response = result
                         
                         # Displaying sources in an expander

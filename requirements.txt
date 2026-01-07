@@ -1,9 +1,9 @@
 streamlit
 langchain
-langchain-google-genai
+langchain-openai
 langchain-community
 faiss-cpu
 python-dotenv
 pypdf
 docx2txt
-google-generativeai
+sentence-transformers
